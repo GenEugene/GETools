@@ -90,14 +90,8 @@ def CreateParticleSetup(targetObject, nucleusNode=None, parentGroup=None, custom
 		nucleus = nucleusNode
 
 
-	### TODO Need to define colliderObjects before this logic
-	### TODO Connect collision nRigid nodes to nucleus
-	## colliderNodes[0] = cmds.createNode("nRigid", name = "myNRigid")
-	## cmds.connectAttr("time1.outTime", colliderNodes[0] + ".currentTime")
-	## cmds.connectAttr(colliderObjects[0] + ".worldMesh[0]", colliderNodes[0] + ".inputMesh")
-	## cmds.connectAttr(colliderNodes[0] + ".currentState", nucleus + ".inputPassive[0]")
-	## cmds.connectAttr(colliderNodes[0] + ".startState", nucleus + ".inputPassiveStart[0]")
-	## cmds.connectAttr(nucleus + ".startFrame", colliderNodes[0] + ".startFrame")
+	# Collision setup is handled by Overlappy module via utils/Collisions.py
+	# See Overlappy._ConnectCollidersToNucleus() for nRigid collider creation
 
 
 	### Create locator goal

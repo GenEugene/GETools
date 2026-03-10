@@ -30,6 +30,7 @@ from .. import Settings
 from ..utils import Animation
 from ..utils import Attributes
 from ..utils import Baker
+from ..utils import Collisions
 from ..utils import Colors
 from ..utils import Constraints
 from ..utils import File
@@ -74,7 +75,11 @@ class OverlappyAnnotations:
 	# checkboxClean = "Remove particle setup after baking end"
 
 	### Collisions
-	# checkboxCollisions = "Use collisions"
+	collisionsAdd = "Add selected mesh objects as collision surfaces.\nSelect polygon meshes in the viewport, then click Add."
+	collisionsRemove = "Remove selected colliders from the list."
+	collisionsClear = "Remove all collision objects."
+	collisionsHard = "HARD collision: Zero penetration allowed.\nParticles are strictly blocked by collision surfaces.\nUses increased solver substeps and position projection."
+	collisionsSoft = "SOFT collision: Standard collision response.\nAllows some flexibility and slight penetration.\nUses standard solver settings."
 
 	### Nucleus
 	particleTimeScale = "Nucleus Time Scale"
@@ -107,6 +112,9 @@ class OverlappySettings:
 	optionCheckboxDeleteSetup = True
 	optionCheckboxCollisions = True
 	optionRadioButtonsLoop = [False, False, True, False, False]
+
+	### COLLISION SETTINGS
+	collisionType = Collisions.COLLISION_HARD  # Default to HARD collision
 
 	### SETTINGS NUCLEUS
 	nucleusTimeScale = 1
@@ -147,6 +155,7 @@ class OverlappyVariables: # using for sava and load settings
 	flagLoop = "flagLoop"
 	flagDeleteSetup = "flagDeleteSetup"
 	flagCollisions = "flagCollisions"
+	collisionType = "collisionType"
 	
 	menuRadioButtonLoopCycles0 = "menuRadioButtonLoopCycles0"
 	menuRadioButtonLoopCycles1 = "menuRadioButtonLoopCycles1"
@@ -210,8 +219,8 @@ class Overlappy:
 		self.nucleus1 = ""
 		self.nucleus2 = ""
 		self.bakingObject = ""
-		## self.colliderObjects = [] # TODO
-		## self.colliderNodes = [] # TODO
+		self.colliderObjects = []  # List of mesh transform names used as colliders
+		self.colliderNodes = []  # List of (nRigidTransform, nRigidShape) tuples
 
 		### PARTICLE SIMULATION OBJECTS
 		self.particleAimOffsetTarget = [0, 0, 0]
@@ -228,7 +237,7 @@ class Overlappy:
 
 		### UI LAYOUTS
 		# self.layoutLayers = None
-		# self.layoutCollisions = None # TODO
+		self.layoutCollisions = None
 		# self.layoutChainMode = None # TODO
 		# self.layoutChainButtons = None # TODO
 		# self.layoutChainDynamicProperties = None # TODO
@@ -237,14 +246,16 @@ class Overlappy:
 		# self.layoutParticleButtons = None
 		# self.layoutParticleOffset = None
 		# self.layoutParticleDynamicProperties = None
-		
+
 		### UI MENU OPTIONS
 		self.menuCheckboxHierarchy = None
 		self.menuCheckboxLayer = None
 		self.menuCheckboxLoop = None
 		self.menuCheckboxDeleteSetup = None
-		# self.menuCheckboxCollisions = None # TODO
+		self.menuCheckboxCollisions = None
 		self.menuRadioButtonsLoop = [None, None, None, None, None]
+		self.menuCollisionTypeHard = None
+		self.menuCollisionTypeSoft = None
 
 		### UI NUCLEUS PROPERTIES
 		self.nucleusTimeScaleSlider = None
@@ -271,14 +282,14 @@ class Overlappy:
 
 		### UI SCROLL LISTS
 		self.scrollListColliders = None
-	
+
 	def UICreate(self, layoutMain):
 		self.UILayoutMenuBar(layoutMain)
 		self.UILayoutLayers(layoutMain)
+		self.UILayoutCollisions(layoutMain)
 		self.UILayoutNucleus(layoutMain)
 		## self.UILayoutChainMode(layoutMain) # TODO
 		self.UILayoutParticle(layoutMain)
-		## self.UILayoutCollisions(layoutMain) # TODO
 		cmds.separator(parent = layoutMain, height = Settings.separatorHeight, style = "none")
 		self.InitPresetOnStart()
 
@@ -299,7 +310,12 @@ class Overlappy:
 		self.menuCheckboxHierarchy = UI.MenuCheckbox(label = "Use Hierarchy")
 		self.menuCheckboxLayer = UI.MenuCheckbox(label = "Bake To Override Layer")
 		self.menuCheckboxDeleteSetup = UI.MenuCheckbox(label = "Delete Setup After Bake")
-		# self.menuCheckboxCollisions = UI.MenuCheckbox(label = "Collisions")
+		self.menuCheckboxCollisions = UI.MenuCheckbox(label = "Use Collisions")
+
+		cmds.menuItem(dividerLabel = "Collision Type", divider = True)
+		cmds.radioMenuItemCollection()
+		self.menuCollisionTypeHard = cmds.menuItem(label = "HARD (Zero Penetration)", radioButton = True, annotation = OverlappyAnnotations.collisionsHard)
+		self.menuCollisionTypeSoft = cmds.menuItem(label = "SOFT (Standard)", radioButton = False, annotation = OverlappyAnnotations.collisionsSoft)
 
 		cmds.menuItem(dividerLabel = "Pre Loop Cycles", divider = True)
 		self.menuCheckboxLoop = UI.MenuCheckbox(label = "Loop")
@@ -326,24 +342,18 @@ class Overlappy:
 		cmds.rowLayout(parent = layoutColumn, adjustableColumn = 1, numberOfColumns = 2, columnWidth2 = (135, 135), columnAlign = [(1, "center"), (2, "center"), (3, "center")], columnAttach = [(1, "both", 0), (2, "both", 0), (3, "both", 0)])
 		cmds.button(label = "Move To Safe Layer", command = partial(self.LayerMoveToSafeOrTemp, True), backgroundColor = Colors.blue10, annotation = OverlappyAnnotations.layerMoveTemp)
 		cmds.button(label = "Move To Temp Layer", command = partial(self.LayerMoveToSafeOrTemp, False), backgroundColor = Colors.blue10, annotation = OverlappyAnnotations.layerMoveSafe)
-	# def UILayoutCollisions(self, layoutMain): # TODO
-	# 	self.layoutCollisions = cmds.frameLayout("layoutCollisions", label = Settings.frames2Prefix + "COLLISIONS - WORK IN PROGRESS", parent = layoutMain, collapsable = True, backgroundColor = Settings.frames2Color, marginWidth = 0, marginHeight = 0)
-	# 	layoutColumn = cmds.columnLayout(parent = self.layoutCollisions, adjustableColumn = True)
-		
-	# 	count = 4
-	# 	cmds.gridLayout(parent = layoutColumn, numberOfColumns = count, cellWidth = Settings.windowWidthMargin / count, cellHeight = Settings.lineHeight)
-	# 	cmds.button(label = "Add", backgroundColor = Colors.green10)
-	# 	cmds.button(label = "Remove", backgroundColor = Colors.red10)
-	# 	cmds.button(label = "Refresh", backgroundColor = Colors.yellow10)
-	# 	cmds.button(label = "Clear", backgroundColor = Colors.red50)
+	def UILayoutCollisions(self, layoutMain):
+		self.layoutCollisions = cmds.frameLayout(parent = layoutMain, label = Settings.frames2Prefix + "COLLISIONS", collapsable = True, backgroundColor = Settings.frames2Color, highlightColor = Colors.green100, marginWidth = 0, marginHeight = 0, borderVisible = True)
+		layoutColumn = cmds.columnLayout(parent = self.layoutCollisions, adjustableColumn = True, rowSpacing = Settings.columnLayoutRowSpacing)
 
-	# 	# TODO Scroll list with colliders
-	# 	## https://help.autodesk.com/cloudhelp/2023/ENU/Maya-Tech-Docs/CommandsPython/textScrollList.html
-	# 	layoutScroll = cmds.frameLayout("layoutScroll", label = "Colliders List", labelIndent = 80, parent = self.layoutCollisions, collapsable = False, backgroundColor = Settings.frames2Color, marginWidth = 0, marginHeight = 0)
-	# 	self.scrollListColliders = cmds.textScrollList(parent = layoutScroll, allowMultiSelection = True, height = 120)
+		count = 3
+		cmds.gridLayout(parent = layoutColumn, numberOfColumns = count, cellWidth = Settings.windowWidthMargin / count, cellHeight = Settings.lineHeight)
+		cmds.button(label = "Add Colliders", command = self.ColliderAdd, backgroundColor = Colors.green10, annotation = OverlappyAnnotations.collisionsAdd, image = Icons.nRigid)
+		cmds.button(label = "Remove Selected", command = self.ColliderRemoveSelected, backgroundColor = Colors.red10, annotation = OverlappyAnnotations.collisionsRemove)
+		cmds.button(label = "Clear All", command = self.ColliderClearAll, backgroundColor = Colors.red50, annotation = OverlappyAnnotations.collisionsClear)
 
-	# 	for i in range(20): # test list items
-	# 		cmds.textScrollList(self.scrollListColliders, edit = True, append = "item {0}".format(i)) # append, selectItem, deselectAll, removeAll, doubleClickCommand
+		layoutScroll = cmds.frameLayout(parent = self.layoutCollisions, label = "Collider Objects", labelIndent = 80, collapsable = False, backgroundColor = Settings.frames2Color, marginWidth = 0, marginHeight = 0)
+		self.scrollListColliders = cmds.textScrollList(parent = layoutScroll, allowMultiSelection = True, height = 100)
 	def UILayoutNucleus(self, layoutMain):
 		cmds.frameLayout(parent = layoutMain, label = Settings.frames2Prefix + "NUCLEUS PROPERTIES", collapsable = True, backgroundColor = Settings.frames2Color, highlightColor = Colors.green100, marginWidth = 0, marginHeight = 0, borderVisible = True)
 		layoutColumn = cmds.columnLayout(adjustableColumn = True, rowSpacing = Settings.columnLayoutRowSpacing)
@@ -596,14 +606,9 @@ class Overlappy:
 		self.nucleus1 = Physics.CreateNucleus(name = OverlappySettings.prefix + PhysicsParticle._defaultNameNucleus + "_01", parent = OverlappySettings.nameGroup)
 		cmds.select(clear = True)
 
-		# TODO Need to define colliderObject before this logic
-		### TODO Connect collision nRigid nodes to nucleus
-		# self.colliderNodes[0] = cmds.createNode("nRigid", name = "myNRigid")
-		# cmds.connectAttr("time1.outTime", self.colliderNodes[0] + ".currentTime")
-		# cmds.connectAttr(self.colliderObjects[0] + ".worldMesh[0]", self.colliderNodes[0] + ".inputMesh")
-		# cmds.connectAttr(self.colliderNodes[0] + ".currentState", self.nucleus1 + ".inputPassive[0]")
-		# cmds.connectAttr(self.colliderNodes[0] + ".startState", self.nucleus1 + ".inputPassiveStart[0]")
-		# cmds.connectAttr(self.nucleus1 + ".startFrame", self.colliderNodes[0] + ".startFrame")
+		### Connect collision nRigid nodes to nucleus (if colliders are defined)
+		self._ConnectCollidersToNucleus()
+
 		return True
 	def ParticleSetupLogic(self, mode=0, *args): # modes: [1 - Point], [2 - Aim], [3 - Combo]
 		isInitDone = self.ParticleSetupInit()
@@ -652,6 +657,15 @@ class Overlappy:
 		self.setupCreatedAim = mode == 2
 		self.setupCreatedCombo = mode == 3
 
+		### Connect colliders to second nucleus if in Combo mode
+		if mode == 3 and self.colliderObjects:
+			self._ConnectCollidersToNucleus()
+
+		### Configure particles for collision after all particles are created
+		if self.colliderObjects and self.menuCheckboxCollisions and self.menuCheckboxCollisions.Get():
+			collisionType = self._GetCurrentCollisionType()
+			self._ConfigureParticlesForCollision(collisionType)
+
 		### End
 		self.UpdateParticleSettings()
 		cmds.select(self.selectedObjectsFiltered, replace = True)
@@ -659,11 +673,14 @@ class Overlappy:
 		### Deselect objects
 		if (deselect):
 			cmds.select(clear = True)
-		
+
+		### Clean up collider nodes (they will be deleted with group, but clear references)
+		self.colliderNodes = []
+
 		### Delete group
 		if (cmds.objExists(OverlappySettings.nameGroup)):
 			cmds.delete(OverlappySettings.nameGroup)
-		
+
 		### Reset flags
 		if (clearCache):
 			self.setupCreated = False
@@ -685,7 +702,135 @@ class Overlappy:
 			cmds.select(self.particleTarget, add = True)
 		if (cmds.objExists(self.particleUp)):
 			cmds.select(self.particleUp, add = True)
-	
+
+
+	### COLLISION MANAGEMENT
+	def ColliderAdd(self, *args):
+		"""Add selected mesh objects as collision surfaces."""
+		meshObjects = Collisions.GetMeshFromSelection()
+		if not meshObjects:
+			cmds.warning("No polygon mesh objects selected. Select mesh objects to use as colliders.")
+			return
+
+		for obj in meshObjects:
+			shortName = obj.split("|")[-1]
+			if shortName not in self.colliderObjects:
+				self.colliderObjects.append(shortName)
+				cmds.textScrollList(self.scrollListColliders, edit=True, append=shortName)
+
+		# If setup is already created, connect colliders to existing nucleus
+		if self.setupCreated:
+			self._ConnectCollidersToNucleus()
+
+	def ColliderRemoveSelected(self, *args):
+		"""Remove selected items from the collider list."""
+		selectedItems = cmds.textScrollList(self.scrollListColliders, query=True, selectItem=True)
+		if not selectedItems:
+			cmds.warning("No colliders selected in the list")
+			return
+
+		for item in selectedItems:
+			if item in self.colliderObjects:
+				self.colliderObjects.remove(item)
+			cmds.textScrollList(self.scrollListColliders, edit=True, removeItem=item)
+
+		# Clean up existing nRigid nodes and reconnect
+		if self.setupCreated:
+			self._CleanupColliderNodes()
+			self._ConnectCollidersToNucleus()
+
+	def ColliderClearAll(self, *args):
+		"""Remove all collider objects."""
+		self.colliderObjects = []
+		self._CleanupColliderNodes()
+		cmds.textScrollList(self.scrollListColliders, edit=True, removeAll=True)
+
+	def _CleanupColliderNodes(self):
+		"""Remove all existing nRigid collider nodes."""
+		for nRigidTransform, nRigidShape in self.colliderNodes:
+			Collisions.RemoveCollider(nRigidTransform)
+		self.colliderNodes = []
+
+	def _GetCurrentCollisionType(self):
+		"""Get the currently selected collision type from the menu."""
+		if self.menuCollisionTypeHard and cmds.menuItem(self.menuCollisionTypeHard, query=True, radioButton=True):
+			return Collisions.COLLISION_HARD
+		return Collisions.COLLISION_SOFT
+
+	def _ConnectCollidersToNucleus(self):
+		"""Create nRigid nodes for all collider objects and connect to nucleus."""
+		# Clean up any existing collider nodes first
+		self._CleanupColliderNodes()
+
+		# Check if collisions are enabled
+		if self.menuCheckboxCollisions and not self.menuCheckboxCollisions.Get():
+			return
+
+		if not self.colliderObjects:
+			return
+
+		collisionType = self._GetCurrentCollisionType()
+
+		# Configure nucleus for the collision type
+		nucleusNodes = [self.nucleus1]
+		if cmds.objExists(self.nucleus2):
+			nucleusNodes.append(self.nucleus2)
+
+		for nucleusNode in nucleusNodes:
+			if not cmds.objExists(nucleusNode):
+				continue
+
+			if collisionType == Collisions.COLLISION_HARD:
+				Collisions.ConfigureNucleusForHardCollision(nucleusNode)
+			else:
+				Collisions.ConfigureNucleusForSoftCollision(nucleusNode)
+
+		# Create nRigid colliders and connect to the primary nucleus
+		for i, meshObj in enumerate(self.colliderObjects):
+			if not cmds.objExists(meshObj):
+				cmds.warning("Collider object '{0}' no longer exists, skipping".format(meshObj))
+				continue
+
+			name = OverlappySettings.prefix + "Collider_{0}".format(i)
+			result = Collisions.CreateNRigidCollider(
+				meshObject=meshObj,
+				nucleus=self.nucleus1,
+				name=name,
+				collisionType=collisionType,
+				parentGroup=OverlappySettings.nameGroup if cmds.objExists(OverlappySettings.nameGroup) else None
+			)
+
+			if result:
+				self.colliderNodes.append(result)
+
+				# Also connect to second nucleus if it exists (Combo mode)
+				if cmds.objExists(self.nucleus2):
+					name2 = OverlappySettings.prefix + "Collider2_{0}".format(i)
+					result2 = Collisions.CreateNRigidCollider(
+						meshObject=meshObj,
+						nucleus=self.nucleus2,
+						name=name2,
+						collisionType=collisionType,
+						parentGroup=OverlappySettings.nameGroup if cmds.objExists(OverlappySettings.nameGroup) else None
+					)
+					if result2:
+						self.colliderNodes.append(result2)
+
+		# Configure particles for collision
+		self._ConfigureParticlesForCollision(collisionType)
+
+	def _ConfigureParticlesForCollision(self, collisionType):
+		"""Configure all active particles for the specified collision type."""
+		particleNames = [self.particleBase, self.particleTarget, self.particleUp]
+		for particleName in particleNames:
+			if particleName and cmds.objExists(particleName):
+				particleShape = particleName + "Shape"
+				if cmds.objExists(particleShape):
+					if collisionType == Collisions.COLLISION_HARD:
+						Collisions.ConfigureParticleForHardCollision(particleShape)
+					else:
+						Collisions.ConfigureParticleForSoftCollision(particleShape)
+
 
 	### SETTINGS
 	def RefreshParticlePosition(self, *args): # TODO rework particle offset logic and add refresh method
@@ -822,7 +967,8 @@ class Overlappy:
 			OverlappyVariables.flagLayer: OverlappySettings.optionCheckboxLayer,
 			OverlappyVariables.flagLoop: OverlappySettings.optionCheckboxLoop,
 			OverlappyVariables.flagDeleteSetup: OverlappySettings.optionCheckboxDeleteSetup,
-			# OverlappyVariableNames.flagCollisions: OverlappySettings.optionCheckboxCollisions, # TODO add later
+			OverlappyVariables.flagCollisions: OverlappySettings.optionCheckboxCollisions,
+			OverlappyVariables.collisionType: OverlappySettings.collisionType,
 
 			OverlappyVariables.menuRadioButtonLoopCycles0: OverlappySettings.optionRadioButtonsLoop[0],
 			OverlappyVariables.menuRadioButtonLoopCycles1: OverlappySettings.optionRadioButtonsLoop[1],
@@ -862,7 +1008,8 @@ class Overlappy:
 			OverlappyVariables.flagLayer: self.menuCheckboxLayer.Get(),
 			OverlappyVariables.flagLoop: self.menuCheckboxLoop.Get(),
 			OverlappyVariables.flagDeleteSetup: self.menuCheckboxDeleteSetup.Get(),
-			# OverlappyVariableNames.flagCollisions: self.menuCheckboxCollisions.Get(), # TODO add later
+			OverlappyVariables.flagCollisions: self.menuCheckboxCollisions.Get(),
+			OverlappyVariables.collisionType: self._GetCurrentCollisionType(),
 
 			OverlappyVariables.menuRadioButtonLoopCycles0: cmds.menuItem(self.menuRadioButtonsLoop[0], query = True, radioButton = True), # TODO get current radio button index
 			OverlappyVariables.menuRadioButtonLoopCycles1: cmds.menuItem(self.menuRadioButtonsLoop[1], query = True, radioButton = True),
@@ -927,6 +1074,14 @@ class Overlappy:
 		self.menuCheckboxLayer.Set(dictionary[OverlappyVariables.flagLayer])
 		self.menuCheckboxLoop.Set(dictionary[OverlappyVariables.flagLoop])
 		self.menuCheckboxDeleteSetup.Set(dictionary[OverlappyVariables.flagDeleteSetup])
+
+		### Apply collision settings (with backward compatibility)
+		if OverlappyVariables.flagCollisions in dictionary:
+			self.menuCheckboxCollisions.Set(dictionary[OverlappyVariables.flagCollisions])
+		if OverlappyVariables.collisionType in dictionary:
+			isHard = dictionary[OverlappyVariables.collisionType] == Collisions.COLLISION_HARD
+			cmds.menuItem(self.menuCollisionTypeHard, edit=True, radioButton=isHard)
+			cmds.menuItem(self.menuCollisionTypeSoft, edit=True, radioButton=not isHard)
 
 		cmds.menuItem(self.menuRadioButtonsLoop[0], edit = True, radioButton = dictionary[OverlappyVariables.menuRadioButtonLoopCycles0])
 		cmds.menuItem(self.menuRadioButtonsLoop[1], edit = True, radioButton = dictionary[OverlappyVariables.menuRadioButtonLoopCycles1])
